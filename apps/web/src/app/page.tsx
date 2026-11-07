@@ -9,6 +9,7 @@ import { ProductCard } from "@/features/product-catalog/components/ProductCard";
 import type { Product } from "@/features/product-catalog/types";
 import { getProducts } from "@/lib/server/catalog";
 import { Award, ShieldCheck, Truck, Headphones, MapPin } from "lucide-react";
+import { Reveal } from "@/components/motion/Reveal";
 
 const CATEGORIES = [
   { name: "هاشمی", hint: "آستانه و لاهیجان", href: "/products?variety=هاشمی", img: "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=600&q=80" },
@@ -41,7 +42,9 @@ function Rail({ title, href, products }: { title: string; href: string; products
   if (products.length === 0) return null;
   return (
     <section className="w-full max-w-7xl mx-auto px-4 py-8 md:py-12" dir="rtl">
-      <SectionHead title={title} href={href} linkLabel="مشاهده همه" />
+      <Reveal>
+        <SectionHead title={title} href={href} linkLabel="مشاهده همه" />
+      </Reveal>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
         {products.slice(0, 4).map((p) => (
           <ProductCard key={p.id} product={p} />
@@ -61,46 +64,60 @@ export default async function HomePage() {
   return (
     <MainLayout>
       <section className="relative min-h-[68vh] flex items-center justify-center overflow-hidden px-4 py-20 text-center">
-        <div className="absolute inset-0 z-0">
+        <Reveal direction="none" scaleFrom={1.04} className="absolute inset-0 z-0" amount={0}>
           <Image src="/hero-bg.avif" alt="شالیزار شمال ایران" fill priority sizes="100vw" className="object-cover" />
           <div className="absolute inset-0 bg-black/40" />
-        </div>
+        </Reveal>
         <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center gap-5">
-          <Badge variant="primary" className="px-4 py-2 bg-white/90 text-primary">منتخب گیلان و مازندران</Badge>
-          <Typography variant="h1" className="text-4xl md:text-6xl font-bold text-white leading-tight">برنج اصیل شمال</Typography>
-          <p className="text-slate-100 text-base md:text-lg max-w-xl">هاشمی، طارم، صدری و دم‌سیاه؛ با محل کشت و سال برداشت مشخص.</p>
-          <div className="flex flex-wrap gap-3 justify-center">
-            <Link href="/products"><Button variant="primary" size="lg">مشاهده محصولات</Button></Link>
-            <a href="#categories"><Button variant="outline" size="lg" className="border-white/50 text-white hover:bg-white/10">خرید بر اساس نوع</Button></a>
-          </div>
+          <Reveal delay={0.05} distance={14}>
+            <Badge variant="primary" className="px-4 py-2 bg-white/90 text-primary">منتخب گیلان و مازندران</Badge>
+          </Reveal>
+          <Reveal delay={0.13} distance={20}>
+            <Typography variant="h1" className="text-4xl md:text-6xl font-bold text-white leading-tight">برنج اصیل شمال</Typography>
+          </Reveal>
+          <Reveal delay={0.21} distance={20}>
+            <p className="text-slate-100 text-base md:text-lg max-w-xl">هاشمی، طارم، صدری و دم‌سیاه؛ با محل کشت و سال برداشت مشخص.</p>
+          </Reveal>
+          <Reveal delay={0.29} distance={18}>
+            <div className="flex flex-wrap gap-3 justify-center">
+              <Link href="/products"><Button variant="primary" size="lg">مشاهده محصولات</Button></Link>
+              <a href="#categories"><Button variant="outline" size="lg" className="border-white/50 text-white hover:bg-white/10">خرید بر اساس نوع</Button></a>
+            </div>
+          </Reveal>
         </div>
       </section>
 
       <section id="categories" className="w-full max-w-7xl mx-auto px-4 py-12" dir="rtl">
-        <SectionHead title="خرید بر اساس نوع برنج" href="/products" linkLabel="همه محصولات" />
+        <Reveal>
+          <SectionHead title="خرید بر اساس نوع برنج" href="/products" linkLabel="همه محصولات" />
+        </Reveal>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4">
-          {CATEGORIES.map((c) => (
-            <Link key={c.name} href={c.href} className="group rounded-2xl overflow-hidden border border-[#E5E2DA] bg-white text-right">
-              <div className="relative h-24 overflow-hidden md:h-28">
-                <Image src={c.img} alt={c.name} fill sizes="(max-width: 768px) 50vw, 17vw" className="object-cover transition-transform group-hover:scale-105" />
-              </div>
-              <div className="p-2 md:p-3 text-right">
-                <p className="font-bold text-sm">{c.name}</p>
-                <p className="text-[11px] text-muted-foreground">{c.hint}</p>
-              </div>
-            </Link>
+          {CATEGORIES.map((c, index) => (
+            <Reveal key={c.name} delay={index * 0.055} distance={16} className="h-full">
+              <Link href={c.href} className="group block h-full rounded-2xl overflow-hidden border border-[#E5E2DA] bg-white text-right transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-1 hover:border-primary/25 hover:shadow-[0_14px_32px_rgba(30,37,34,0.09)]">
+                <div className="relative h-24 overflow-hidden md:h-28">
+                  <Image src={c.img} alt={c.name} fill sizes="(max-width: 768px) 50vw, 17vw" className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]" />
+                </div>
+                <div className="p-2 md:p-3 text-right">
+                  <p className="font-bold text-sm">{c.name}</p>
+                  <p className="text-[11px] text-muted-foreground">{c.hint}</p>
+                </div>
+              </Link>
+            </Reveal>
           ))}
         </div>
       </section>
 
       <section className="bg-[#F3EEE4] py-8" dir="rtl">
         <div className="max-w-7xl mx-auto px-4 grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-          {TRUST.map((item) => (
-            <div key={item.title} className="bg-white rounded-2xl p-3 md:p-4 text-right border border-[#E5E2DA]">
-              <item.icon className="w-5 h-5 text-primary mb-2" />
-              <p className="font-bold text-sm">{item.title}</p>
-              <p className="text-[11px] text-muted-foreground">{item.desc}</p>
-            </div>
+          {TRUST.map((item, index) => (
+            <Reveal key={item.title} delay={index * 0.065} distance={14} className="h-full">
+              <div className="h-full bg-white rounded-2xl p-3 md:p-4 text-right border border-[#E5E2DA] transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_12px_28px_rgba(30,37,34,0.07)]">
+                <item.icon className="w-5 h-5 text-primary mb-2" />
+                <p className="font-bold text-sm">{item.title}</p>
+                <p className="text-[11px] text-muted-foreground">{item.desc}</p>
+              </div>
+            </Reveal>
           ))}
         </div>
       </section>
@@ -111,14 +128,18 @@ export default async function HomePage() {
       <Rail title="برنج مازندران" href="/products?province=مازندران" products={mazandaran} />
 
       <section id="story" className="w-full max-w-7xl mx-auto px-4 py-16 grid grid-cols-1 lg:grid-cols-2 gap-10 items-center" dir="rtl">
-        <div className="text-right space-y-4 order-1">
-          <p className="text-xs text-muted-foreground flex items-center gap-1 justify-start"><MapPin className="w-3 h-3" /> آستانه اشرفیه</p>
-          <Typography variant="serif-title" className="text-3xl font-bold">از شمال تا سفره شما</Typography>
-          <p className="text-muted-foreground text-sm leading-relaxed">هر محصول با نام نوع برنج، محل کشت و سال برداشت معرفی می‌شود تا با اطلاعات روشن‌تری انتخاب کنید.</p>
-        </div>
-        <div className="relative h-72 overflow-hidden rounded-3xl order-2">
-          <Image src="https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80" alt="شالیزار گیلان" fill sizes="(max-width: 1024px) 100vw, 50vw" className="object-cover" />
-        </div>
+        <Reveal direction="right" className="order-1">
+          <div className="text-right space-y-4">
+            <p className="text-xs text-muted-foreground flex items-center gap-1 justify-start"><MapPin className="w-3 h-3" /> آستانه اشرفیه</p>
+            <Typography variant="serif-title" className="text-3xl font-bold">از شمال تا سفره شما</Typography>
+            <p className="text-muted-foreground text-sm leading-relaxed">هر محصول با نام نوع برنج، محل کشت و سال برداشت معرفی می‌شود تا با اطلاعات روشن‌تری انتخاب کنید.</p>
+          </div>
+        </Reveal>
+        <Reveal direction="left" scaleFrom={0.98} className="order-2">
+          <div className="relative h-72 overflow-hidden rounded-3xl group">
+            <Image src="https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80" alt="شالیزار گیلان" fill sizes="(max-width: 1024px) 100vw, 50vw" className="object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]" />
+          </div>
+        </Reveal>
       </section>
     </MainLayout>
   );

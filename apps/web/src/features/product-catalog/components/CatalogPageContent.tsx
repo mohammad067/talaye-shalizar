@@ -14,6 +14,7 @@ import { ProductSort } from "./ProductSort";
 import { ProductSearch } from "./ProductSearch";
 import type { Product } from "../types";
 import { trackAnalyticsEvent } from "@/features/analytics/client";
+import { AnimatePresence, motion } from "framer-motion";
 
 export const CatalogPageContent: React.FC<{ products: Product[] }> = ({ products }) => {
   const router = useRouter();
@@ -93,7 +94,18 @@ export const CatalogPageContent: React.FC<{ products: Product[] }> = ({ products
         <div className="flex flex-col gap-2 mb-8 text-right">
           <Badge variant="primary" className="w-fit self-end">فروشگاه طلای شالیزار</Badge>
           <Typography variant="serif-title" className="text-2xl md:text-5xl font-bold mt-2">خرید برنج گیلان و مازندران</Typography>
-          <p className="text-xs text-muted-foreground">{filteredProducts.length.toLocaleString("fa-IR")} محصول</p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p
+              key={filteredProducts.length}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16 }}
+              className="text-xs text-muted-foreground"
+            >
+              {filteredProducts.length.toLocaleString("fa-IR")} محصول
+            </motion.p>
+          </AnimatePresence>
         </div>
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-6 bg-white p-3 md:p-4 rounded-2xl border border-[#E5E2DA]">
           <ProductSort sortBy={sortBy} setSortBy={setSortBy} />
@@ -103,9 +115,11 @@ export const CatalogPageContent: React.FC<{ products: Product[] }> = ({ products
           <div className="lg:col-span-3 min-h-[400px]">
             {filteredProducts.length > 0 ? (
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6">
-                {filteredProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
+                <AnimatePresence initial={false}>
+                  {filteredProducts.map((product) => (
+                    <ProductCard key={product.id} product={product} />
+                  ))}
+                </AnimatePresence>
               </div>
             ) : (
               <EmptyState title="محصولی پیدا نشد" description="فیلترها را تغییر دهید یا پاک کنید." action={<Button variant="primary" onClick={onResetFilters}>پاک کردن فیلترها</Button>} />

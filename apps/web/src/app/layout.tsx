@@ -3,6 +3,7 @@ import "../styles/globals.css";
 import { Analytics } from "@vercel/analytics/next";
 import { CartSync } from "@/features/cart/components/CartSync";
 import { AnalyticsTracker } from "@/features/analytics/AnalyticsTracker";
+import { MotionProvider } from "@/components/motion/MotionProvider";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://talaye-shalizar.vercel.app"),
@@ -23,10 +24,12 @@ export default function RootLayout({
         />
       </head>
       <body className="antialiased min-h-screen bg-[#F8F6F2] text-[#1E2522] text-[15px] font-[Vazirmatn,system-ui,sans-serif]">
-        <AnalyticsTracker />
-        <CartSync />
-        {children}
-        <Analytics />
+        <MotionProvider>
+          <AnalyticsTracker />
+          <CartSync />
+          {children}
+          <Analytics />
+        </MotionProvider>
       </body>
     </html>
   );

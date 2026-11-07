@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
 import { Logo } from "../ui/Logo";
 import { NavigationMenu } from "../ui/NavigationMenu";
@@ -9,13 +9,28 @@ import { SearchButton } from "../ui/SearchButton";
 import { CartButton } from "../ui/CartButton";
 import { WishlistButton } from "../ui/WishlistButton";
 import { AccountButton } from "../ui/AccountButton";
+import { clsx } from "clsx";
 
 export const Navbar: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const updateScrolled = () => setIsScrolled(window.scrollY > 24);
+    updateScrolled();
+    window.addEventListener("scroll", updateScrolled, { passive: true });
+    return () => window.removeEventListener("scroll", updateScrolled);
+  }, []);
 
   return (
-    <header className="sticky top-0 z-50 w-full px-2 sm:px-4 md:px-8 py-3 md:py-4">
-      <nav className="max-w-7xl mx-auto rounded-2xl md:rounded-full glass-premium px-3 sm:px-5 md:px-6 py-3 flex items-center justify-between gap-2" aria-label="منوی اصلی">
+    <header className={clsx("sticky top-0 z-50 w-full px-2 sm:px-4 md:px-8 transition-[padding] duration-300", isScrolled ? "py-2" : "py-3 md:py-4")}>
+      <nav
+        className={clsx(
+          "max-w-7xl mx-auto rounded-2xl md:rounded-full glass-premium px-3 sm:px-5 md:px-6 flex items-center justify-between gap-2 transition-[padding,box-shadow,border-color] duration-300",
+          isScrolled ? "py-2 shadow-[0_10px_30px_rgba(30,37,34,0.10)] border-primary/15" : "py-3"
+        )}
+        aria-label="منوی اصلی"
+      >
         <Logo />
         <NavigationMenu className="hidden lg:flex" />
         <div className="flex items-center gap-1 sm:gap-2 md:gap-3 shrink-0">

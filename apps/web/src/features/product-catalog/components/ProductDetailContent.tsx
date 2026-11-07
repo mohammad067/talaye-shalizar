@@ -12,6 +12,7 @@ import { useCatalogStore } from "../store";
 import { ProductCard } from "./ProductCard";
 import { useAuthGuard } from "@/features/auth/useAuthGuard";
 import { trackAnalyticsEvent } from "@/features/analytics/client";
+import { AnimatePresence, motion } from "framer-motion";
 
 const EXTRA_SHOTS = [
   "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80",
@@ -50,6 +51,12 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
     });
   }, [active.id]);
 
+  useEffect(() => {
+    if (!added) return;
+    const timeout = window.setTimeout(() => setAdded(false), 1800);
+    return () => window.clearTimeout(timeout);
+  }, [added]);
+
   const selectWeight = (id: string) => {
     setActiveId(id);
     setAdded(false);
@@ -72,7 +79,18 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-start">
         <div>
           <div className="relative h-[380px] md:h-[500px] rounded-3xl overflow-hidden bg-[#EFE8DC] border border-[#E5E2DA]">
-            <Image src={gallery[shot]} alt={active.name} fill priority sizes="(max-width: 1024px) 100vw, 50vw" className="object-cover" />
+            <AnimatePresence initial={false}>
+              <motion.div
+                key={gallery[shot]}
+                initial={{ opacity: 0, scale: 1.015 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute inset-0"
+              >
+                <Image src={gallery[shot]} alt={active.name} fill priority sizes="(max-width: 1024px) 100vw, 50vw" className="object-cover" />
+              </motion.div>
+            </AnimatePresence>
             {active.discountPercent ? (
               <Badge variant="warning" className="absolute top-4 right-4">{active.discountPercent.toLocaleString("fa-IR")} ٪</Badge>
             ) : null}
@@ -82,9 +100,9 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
           </div>
           <div className="flex gap-2 mt-3 justify-start">
             {gallery.map((url, i) => (
-              <button key={url} type="button" onClick={() => setShot(i)} className={`relative h-20 w-20 overflow-hidden rounded-xl border ${shot === i ? "border-primary" : "border-[#E5E2DA]"}`}>
+              <motion.button key={url} type="button" onClick={() => setShot(i)} whileTap={{ scale: 0.94 }} className={`relative h-20 w-20 overflow-hidden rounded-xl border transition-[border-color,box-shadow] duration-200 ${shot === i ? "border-primary shadow-[0_0_0_2px_rgba(47,93,80,0.12)]" : "border-[#E5E2DA]"}`}>
                 <Image src={url} alt="" fill sizes="80px" className="object-cover" />
-              </button>
+              </motion.button>
             ))}
           </div>
         </div>
@@ -95,12 +113,12 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
           </p>
           <Typography variant="serif-title" className="text-3xl md:text-4xl font-bold leading-tight">{active.name}</Typography>
           <p className="text-sm text-muted-foreground">{active.summary}</p>
-          <button type="button" onClick={async () => {
+          <motion.button type="button" whileTap={{ scale: 0.94 }} onClick={async () => {
             if (!await requireAuth(`/products/${active.slug}`)) return;
             toggleWishlist(active.id);
           }} className="flex items-center gap-1.5 text-xs text-muted-foreground w-fit">
             <Heart className={`w-4 h-4 ${wishlist.includes(active.id) ? "text-red-500 fill-red-500" : ""}`} /> علاقه‌مندی
-          </button>
+          </motion.button>
 
           <div>
             <p className="text-xs font-semibold mb-2">وزن / بسته‌بندی</p>
@@ -155,7 +173,18 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
               setAdded(true);
             }}
           >
-            {active.inStock ? (added ? <><Check className="w-4 h-4" /> اضافه شد</> : <><ShoppingBag className="w-4 h-4" /> افزودن به سبد</>) : "این محصول ناموجود است"}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={!active.inStock ? "unavailable" : added ? "added" : "ready"}
+                initial={{ opacity: 0, scale: 0.88, y: 4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: -3 }}
+                transition={{ duration: 0.18 }}
+                className="inline-flex items-center gap-2"
+              >
+                {active.inStock ? (added ? <><Check className="w-4 h-4" /> اضافه شد</> : <><ShoppingBag className="w-4 h-4" /> افزودن به سبد</>) : "این محصول ناموجود است"}
+              </motion.span>
+            </AnimatePresence>
           </Button>
         </div>
       </div>
@@ -191,7 +220,19 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
           {FAQS.map((item, i) => (
             <button key={item.q} type="button" onClick={() => setOpenFaq(openFaq === i ? null : i)} className="w-full text-right bg-white border border-[#E5E2DA] rounded-2xl px-4 py-3">
               <p className="font-semibold text-sm">{item.q}</p>
-              {openFaq === i && <p className="text-sm text-muted-foreground mt-2 leading-7">{item.a}</p>}
+              <AnimatePresence initial={false}>
+                {openFaq === i && (
+                  <motion.p
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                    className="overflow-hidden text-sm text-muted-foreground mt-2 leading-7"
+                  >
+                    {item.a}
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </button>
           ))}
         </div>
