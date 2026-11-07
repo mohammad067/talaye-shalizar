@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Typography } from "@/components/ui/Typography";
 import { Badge } from "@/components/ui/Badge";
@@ -13,6 +13,7 @@ import { ProductFilters } from "./ProductFilters";
 import { ProductSort } from "./ProductSort";
 import { ProductSearch } from "./ProductSearch";
 import type { Product } from "../types";
+import { trackAnalyticsEvent } from "@/features/analytics/client";
 
 export const CatalogPageContent: React.FC<{ products: Product[] }> = ({ products }) => {
   const router = useRouter();
@@ -71,6 +72,20 @@ export const CatalogPageContent: React.FC<{ products: Product[] }> = ({ products
     else if (sortBy === "name") result.sort((a, b) => a.name.localeCompare(b.name, "fa"));
     return result;
   }, [products, selectedVariety, selectedProvince, maxPrice, searchQuery, sortBy, inStockOnly]);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (query.length < 2) return;
+
+    const timeout = window.setTimeout(() => {
+      trackAnalyticsEvent("search", {
+        searchQuery: query,
+        resultCount: filteredProducts.length,
+      });
+    }, 800);
+
+    return () => window.clearTimeout(timeout);
+  }, [searchQuery, filteredProducts.length]);
 
   return (
     <Section className="py-8 md:py-16">

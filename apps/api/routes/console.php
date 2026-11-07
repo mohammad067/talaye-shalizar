@@ -1,7 +1,9 @@
 <?php
 
+use App\Jobs\AggregateAnalyticsJob;
 use App\Jobs\ExpireUnpaidOrdersJob;
 use App\Jobs\MarkAbandonedCartsJob;
+use App\Jobs\PruneAnalyticsJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -20,6 +22,18 @@ Schedule::job(new ExpireUnpaidOrdersJob, 'maintenance')
     ->name('orders:expire-unpaid')
     ->everyMinute()
     ->withoutOverlapping(10)
+    ->onOneServer();
+
+Schedule::job(new AggregateAnalyticsJob, 'maintenance')
+    ->name('analytics:aggregate')
+    ->everyTenMinutes()
+    ->withoutOverlapping(10)
+    ->onOneServer();
+
+Schedule::job(new PruneAnalyticsJob, 'maintenance')
+    ->name('analytics:prune')
+    ->dailyAt('04:30')
+    ->withoutOverlapping(60)
     ->onOneServer();
 
 Schedule::command('queue:monitor database:maintenance,database:notifications,database:default --max=100')

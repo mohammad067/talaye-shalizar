@@ -56,6 +56,7 @@ See `02-tech-stack.md` for rationale behind each choice.
 | `12-environment-config.md` | Environment variables, secrets, config management |
 | `13-deployment.md` | CI/CD, environments, release process |
 | `14-roadmap.md` | Phasing and future scope |
+| `22-analytics.md` | First-party analytics architecture, privacy, and operations |
 
 ## 6. Status
 

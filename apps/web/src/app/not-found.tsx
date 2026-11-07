@@ -4,10 +4,12 @@ import { Typography } from "@/components/ui/Typography";
 import { Button } from "@/components/ui/Button";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Compass } from "lucide-react";
+import { NotFoundTracker } from "@/features/analytics/NotFoundTracker";
 
 export default function NotFound() {
   return (
     <MainLayout>
+      <NotFoundTracker />
       <div className="min-h-[65vh] flex flex-col items-center justify-center p-8 text-center animate-fade-in max-w-xl mx-auto">
         <div className="w-20 h-20 rounded-full bg-accent/10 text-accent flex items-center justify-center mb-8">
           <Compass className="w-10 h-10 stroke-1" />

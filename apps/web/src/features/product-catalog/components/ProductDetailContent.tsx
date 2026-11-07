@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { MapPin, ShoppingBag, Check, Heart, Minus, Plus } from "lucide-react";
@@ -11,6 +11,7 @@ import { Product } from "../types";
 import { useCatalogStore } from "../store";
 import { ProductCard } from "./ProductCard";
 import { useAuthGuard } from "@/features/auth/useAuthGuard";
+import { trackAnalyticsEvent } from "@/features/analytics/client";
 
 const EXTRA_SHOTS = [
   "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80",
@@ -41,6 +42,13 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
   const gallery = [active.imageUrl, ...EXTRA_SHOTS.filter((url) => url !== active.imageUrl)];
   const price = active.discountPercent ? active.price * (1 - active.discountPercent / 100) : active.price;
   const related = products.filter((p) => p.id !== product.id && p.variety !== product.variety && p.province === product.province).slice(0, 4);
+
+  useEffect(() => {
+    trackAnalyticsEvent("product_view", {
+      subjectType: "product",
+      subjectId: active.id,
+    });
+  }, [active.id]);
 
   const selectWeight = (id: string) => {
     setActiveId(id);
@@ -137,6 +145,10 @@ export const ProductDetailContent: React.FC<{ product: Product; products: Produc
             disabled={!active.inStock}
             className="w-full md:w-auto"
             onClick={() => {
+              trackAnalyticsEvent("add_to_cart", {
+                subjectType: "product_variant",
+                subjectId: active.variantId,
+              });
               for (let i = 0; i < qty; i += 1) {
                 addToCart({ id: active.id, variantId: active.variantId, name: active.name, price, weight: active.weight, imageChar: active.imageChar });
               }

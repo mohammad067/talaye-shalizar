@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { useCatalogStore } from "../../product-catalog/store";
@@ -9,6 +9,7 @@ import { toEnDigits } from "@/lib/shipping";
 import { saveOrder, type StoredOrder } from "@/features/orders/store";
 import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { OrderRoadmap } from "./OrderRoadmap";
+import { trackAnalyticsEvent } from "@/features/analytics/client";
 
 const PROVINCES = ["تهران", "گیلان", "مازندران", "اصفهان", "البرز", "فارس"];
 const DELIVERY: { id: StoredOrder["deliveryMethod"]; title: string; hint: string; price: number }[] = [
@@ -70,6 +71,7 @@ export const CheckoutWizard: React.FC = () => {
   const [checkoutKey, setCheckoutKey] = useState("");
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [savedAddressId, setSavedAddressId] = useState("");
+  const checkoutTracked = useRef(false);
 
   const applySavedAddress = useCallback((savedAddress: SavedAddress) => {
     setSavedAddressId(savedAddress.id);
@@ -95,6 +97,11 @@ export const CheckoutWizard: React.FC = () => {
   useEffect(() => {
     if (!isCheckoutOpen) return;
 
+    if (!checkoutTracked.current) {
+      checkoutTracked.current = true;
+      trackAnalyticsEvent("checkout_started");
+    }
+
     const controller = new AbortController();
     void fetch("/api/auth", { cache: "no-store", signal: controller.signal })
       .then(async (response) => ({ response, payload: await response.json() as { data?: Account } }))
@@ -115,6 +122,10 @@ export const CheckoutWizard: React.FC = () => {
 
     return () => controller.abort();
   }, [isCheckoutOpen, loadSavedAddresses]);
+
+  useEffect(() => {
+    if (!isCheckoutOpen) checkoutTracked.current = false;
+  }, [isCheckoutOpen]);
 
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
   const shipping = DELIVERY.find((item) => item.id === delivery)?.price ?? 50_000;
@@ -223,6 +234,7 @@ export const CheckoutWizard: React.FC = () => {
       const payload = (await response.json()) as CheckoutResponse;
 
       if (!response.ok || !payload.data) {
+        trackAnalyticsEvent("checkout_failed", { errorMessage: `order_api_${response.status}` });
         setError(payload.message ?? "ثبت سفارش انجام نشد. دوباره تلاش کنید.");
         return;
       }
@@ -247,10 +259,15 @@ export const CheckoutWizard: React.FC = () => {
         createdAt: new Date().toISOString(),
       });
       clearCart();
+      trackAnalyticsEvent("order_created", {
+        subjectType: "order",
+        subjectId: payload.data.orderNumber,
+      });
       setDoneId(payload.data.orderNumber);
       setCheckoutKey("");
       setStep("done");
     } catch {
+      trackAnalyticsEvent("checkout_failed", { errorMessage: "order_api_unreachable" });
       setError("ارتباط با سرور برقرار نشد. دوباره تلاش کنید.");
     } finally {
       setSending(false);

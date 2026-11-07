@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AccountOrderController;
 use App\Http\Controllers\Api\V1\AddressController;
+use App\Http\Controllers\Api\V1\AnalyticsController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CartItemController;
@@ -13,6 +14,10 @@ use App\Http\Controllers\Api\V1\ProfileController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function (): void {
+    Route::post('analytics/events', [AnalyticsController::class, 'store'])
+        ->middleware('throttle:analytics')
+        ->name('analytics.events.store');
+
     Route::middleware('throttle:6,1')->group(function (): void {
         Route::post('auth/register', [AuthController::class, 'register'])->name('auth.register');
         Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');

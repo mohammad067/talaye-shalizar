@@ -133,8 +133,9 @@ sudo systemctl enable --now talaye-web talaye-queue talaye-scheduler.timer
 The queue worker continuously consumes `notifications`, `maintenance`, and
 `default` in priority order. The systemd timer invokes `schedule:run` every
 minute. Unpaid-order expiration runs every minute, abandoned carts every 15
-minutes, and queue backlog monitoring every minute. Do not install a second
-cron entry or run `schedule:work` on the same server.
+minutes, analytics aggregation every 10 minutes, analytics retention cleanup
+daily, and queue backlog monitoring every minute. Do not install a second cron
+entry or run `schedule:work` on the same server.
 
 Inspect queue and scheduler health with:
 
@@ -156,6 +157,31 @@ Real OTP delivery also requires `SMS_DRIVER=kavenegar`, a valid
 `KAVENEGAR_API_KEY`, and the two approved template names in the server `.env`.
 Never commit the real API key. Until those values exist, use `SMS_DRIVER=log`
 only for local development; it does not send a message to the customer.
+
+## First-party analytics
+
+The storefront posts events to the same-origin `/api/analytics` Next.js route;
+that route forwards to Laravel by using the server-only `LARAVEL_API_URL` from
+`apps/web/.env.production`. No analytics URL or secret belongs in a
+`NEXT_PUBLIC_*` variable.
+
+Set these values in the Laravel server environment:
+
+```dotenv
+ANALYTICS_ENABLED=true
+ANALYTICS_TIMEZONE=Asia/Tehran
+ANALYTICS_RAW_RETENTION_DAYS=90
+ANALYTICS_SUMMARY_RETENTION_DAYS=730
+ANALYTICS_INTERNAL_HOSTS=example.com,www.example.com
+```
+
+The migration creates the analytics tables. The existing queue worker and
+scheduler timer run aggregation and pruning; no extra daemon is required. The
+administrator report is at
+`https://api.example.com/admin/analytics-dashboard`. After deployment, open a
+storefront page and confirm that the page-view count appears there. The system
+stores HMAC-hashed visitor/session identifiers, not raw IP addresses, and
+honours browser Do Not Track and Global Privacy Control signals.
 
 ## Backups
 

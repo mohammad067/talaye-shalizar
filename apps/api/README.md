@@ -58,6 +58,10 @@ putting the password in shell history.
 - Filament resources for products, variants, audited inventory correction,
   orders and controlled status transitions, payments, refunds, shipments,
   users, and abandoned carts.
+- Privacy-aware first-party analytics for page/product views, search terms,
+  traffic sources, devices, conversion funnel, 404s, browser errors, and rage
+  clicks. Raw visitor/session identifiers are HMAC-hashed and raw IP addresses
+  are not persisted.
 
 ## API v1 currently available
 
@@ -74,6 +78,7 @@ GET    /api/v1/auth/me
 POST   /api/v1/auth/logout
 POST   /api/v1/orders
 GET    /api/v1/orders/{orderId}
+POST   /api/v1/analytics/events
 ```
 
 `POST /carts` returns `meta.cartToken` once. Send it as `X-Cart-Token` for all
@@ -90,6 +95,14 @@ provider and consent policy are selected.
 It requires the bearer token, `X-Cart-Token`, and `X-Idempotency-Key`. The order
 is always linked to the authenticated customer. Password and plain API tokens
 are never stored directly.
+
+The storefront sends analytics batches to its same-origin `/api/analytics`
+proxy. That server route forwards them to `POST /api/v1/analytics/events`, so
+the browser never needs the Laravel origin or a public API environment
+variable. Reports are available to administrators at
+`/admin/analytics-dashboard`. Raw events are retained for 90 days by default;
+daily summaries are retained for two years. Configure these windows with the
+`ANALYTICS_*` variables documented in `.env.example`.
 
 ## Quality checks
 

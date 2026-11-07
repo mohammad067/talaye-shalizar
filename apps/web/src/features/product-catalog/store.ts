@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { trackAnalyticsEvent } from "@/features/analytics/client";
 
 const LEGACY_VARIANTS: Record<string, string> = {
   "prod-1": "01M4GP3QG0AZHCMGHHMH4HP6DD",
@@ -70,9 +71,16 @@ export const useCatalogStore = create<ProductCatalogState>()(
           };
         }),
       removeFromCart: (productId) =>
-        set((state) => ({
-          cart: state.cart.filter((item) => item.id !== productId),
-        })),
+        set((state) => {
+          const item = state.cart.find((cartItem) => cartItem.id === productId);
+          if (item) {
+            trackAnalyticsEvent("remove_from_cart", {
+              subjectType: "product_variant",
+              subjectId: item.variantId,
+            });
+          }
+          return { cart: state.cart.filter((cartItem) => cartItem.id !== productId) };
+        }),
       updateQuantity: (productId, quantity) =>
         set((state) => ({
           cart: state.cart
@@ -84,6 +92,10 @@ export const useCatalogStore = create<ProductCatalogState>()(
       toggleWishlist: (productId) =>
         set((state) => {
           const isWishlisted = state.wishlist.includes(productId);
+          trackAnalyticsEvent(isWishlisted ? "remove_from_wishlist" : "add_to_wishlist", {
+            subjectType: "product",
+            subjectId: productId,
+          });
           return {
             wishlist: isWishlisted
               ? state.wishlist.filter((id) => id !== productId)
