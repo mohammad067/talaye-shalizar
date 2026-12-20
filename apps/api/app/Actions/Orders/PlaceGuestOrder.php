@@ -12,6 +12,7 @@ use App\Exceptions\Domain\CartUnavailable;
 use App\Exceptions\Domain\EmptyCart;
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -37,12 +38,11 @@ class PlaceGuestOrder
         string $idempotencyKey,
         User $user,
         array $data,
+        ?string $attemptHash = null,
     ): GuestOrderResult {
-        $cart = $this->resolveCart($cartPublicId, $cartToken);
-        $idempotencyHash = hash('sha256', "guest-checkout:{$cart->public_id}:{$idempotencyKey}");
-
-        return DB::transaction(function () use ($cart, $idempotencyHash, $idempotencyKey, $user, $data): GuestOrderResult {
-            $lockedCart = Cart::query()->lockForUpdate()->findOrFail($cart->id);
+        return DB::transaction(function () use ($cartPublicId, $cartToken, $idempotencyKey, $user, $data, $attemptHash): GuestOrderResult {
+            $lockedCart = $this->lockCart($cartPublicId, $cartToken);
+            $idempotencyHash = $attemptHash ?? hash('sha256', "guest-checkout:{$lockedCart->public_id}:{$idempotencyKey}");
             $existingOrder = Order::query()
                 ->whereBelongsTo($lockedCart)
                 ->whereBelongsTo($user)
@@ -63,7 +63,7 @@ class PlaceGuestOrder
             }
 
             $cartItems = $lockedCart->items()
-                ->with(['variant.product', 'variant.inventoryItem'])
+                ->with('variant.product:id,name,status,published_at')
                 ->orderBy('product_variant_id')
                 ->get();
 
@@ -130,7 +130,9 @@ class PlaceGuestOrder
                 'expires_at' => now()->addMinutes((int) config('commerce.checkout.payment_window_minutes')),
             ]);
 
-            $order->items()->createMany($orderItemSnapshots);
+            OrderItem::query()->fillAndInsert(
+                array_map(fn (array $item): array => ['order_id' => $order->id] + $item, $orderItemSnapshots),
+            );
             $order->addresses()->create([
                 'type' => 'shipping',
                 'recipient_name' => $data['customer']['name'],
@@ -160,7 +162,7 @@ class PlaceGuestOrder
         }, attempts: 3);
     }
 
-    private function resolveCart(string $publicId, ?string $plainTextToken): Cart
+    private function lockCart(string $publicId, ?string $plainTextToken): Cart
     {
         if ($plainTextToken === null || $plainTextToken === '') {
             throw (new ModelNotFoundException)->setModel(Cart::class);
@@ -174,6 +176,7 @@ class PlaceGuestOrder
                 CartStatus::Abandoned->value,
                 CartStatus::Converted->value,
             ])
+            ->lockForUpdate()
             ->firstOrFail();
     }
 

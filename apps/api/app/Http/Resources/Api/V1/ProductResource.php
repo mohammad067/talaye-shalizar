@@ -2,18 +2,29 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class ProductResource extends JsonResource
 {
-    /**
-     * Transform the resource into an array.
-     *
-     * @return array<string, mixed>
-     */
+    public function __construct(Product $product, private readonly array $presentation)
+    {
+        parent::__construct($product);
+    }
+
     public function toArray(Request $request): array
     {
+        $variants = [];
+        foreach ($this->variants as $variant) {
+            $variants[] = [
+                ...ProductVariantResource::make($variant)->resolve($request),
+                'images' => $this->presentation['variantImages'][$variant->public_id] ?? [],
+            ];
+        }
+
+        $category = $this->presentation['category'];
+
         return [
             'id' => $this->public_id,
             'slug' => $this->slug,
@@ -31,13 +42,13 @@ class ProductResource extends JsonResource
             'reviewsCount' => (int) data_get($this->metadata, 'reviews_count', 0),
             'aromaScore' => (float) data_get($this->metadata, 'aroma_score', 0),
             'lengthScore' => (float) data_get($this->metadata, 'length_score', 0),
-            'category' => $this->whenLoaded('category', fn (): ?array => $this->category === null ? null : [
-                'id' => $this->category->public_id,
-                'slug' => $this->category->slug,
-                'name' => $this->category->name,
-            ]),
-            'images' => ProductImageResource::collection($this->whenLoaded('images')),
-            'variants' => ProductVariantResource::collection($this->whenLoaded('variants')),
+            'category' => $category === null ? null : [
+                'id' => $category['public_id'],
+                'slug' => $category['slug'],
+                'name' => $category['name'],
+            ],
+            'images' => $this->presentation['images'],
+            'variants' => $variants,
             'publishedAt' => $this->published_at?->toIso8601String(),
         ];
     }

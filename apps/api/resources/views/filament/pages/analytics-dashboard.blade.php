@@ -174,11 +174,11 @@
                 <div class="analytics-event-list">
                     @foreach ($report['friction']['latest'] as $event)
                         <article>
-                            <div><strong>{{ $eventLabels[$event->event_type->value] ?? $event->event_type->value }}</strong><time>{{ $event->occurred_at?->diffForHumans() }}</time></div>
-                            <code dir="ltr">{{ $event->page_path }}</code>
-                            @if ($event->element_label)<p>عنصر: {{ $event->element_label }}</p>@endif
-                            @if ($event->error_message)<p dir="ltr">{{ $event->error_message }}</p>@endif
-                            <small>{{ match($event->session?->device_type) { 'mobile' => 'موبایل', 'tablet' => 'تبلت', default => 'دسکتاپ' } }}</small>
+                            <div><strong>{{ $eventLabels[$event['type']] ?? $event['type'] }}</strong><time>{{ $event['occurred_at'] ? \Illuminate\Support\Carbon::parse($event['occurred_at'])->diffForHumans() : '' }}</time></div>
+                            <code dir="ltr">{{ $event['page_path'] }}</code>
+                            @if ($event['element_label'])<p>عنصر: {{ $event['element_label'] }}</p>@endif
+                            @if ($event['error_message'])<p dir="ltr">{{ $event['error_message'] }}</p>@endif
+                            <small>{{ match($event['device_type']) { 'mobile' => 'موبایل', 'tablet' => 'تبلت', default => 'دسکتاپ' } }}</small>
                         </article>
                     @endforeach
                 </div>

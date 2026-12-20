@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\V1;
 
+use App\Enums\ProductStatus;
 use App\Models\InventoryItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -11,6 +12,29 @@ use Tests\TestCase;
 class ProductApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_price_sort_uses_the_minimum_active_price_and_stable_cursors(): void
+    {
+        $products = Product::factory()->count(4)->create();
+        foreach ([300, 200, 200] as $i => $price) {
+            ProductVariant::factory()->for($products[$i])->create(['price_rials' => $price]);
+        }
+        ProductVariant::factory()->for($products[0])->create(['price_rials' => 100]);
+        ProductVariant::factory()->for($products[1])->create(['price_rials' => 1])->delete();
+        foreach ([$products[2], $products[3]] as $product) {
+            ProductVariant::factory()->for($product)->create(['price_rials' => 2, 'status' => ProductStatus::Archived]);
+        }
+
+        foreach (['price_asc' => [0, 2, 1], 'price_desc' => [2, 1, 0]] as $sort => $positions) {
+            $url = "/api/v1/products?sort={$sort}&limit=1";
+            foreach ($positions as $position) {
+                $page = $this->getJson($url)->assertOk()->assertJsonCount(1, 'data')
+                    ->assertJsonPath('data.0.id', $products[$position]->public_id);
+                $url = $page->json('links.next');
+            }
+            $this->assertNull($url);
+        }
+    }
 
     public function test_it_lists_only_published_products_with_sellable_variants(): void
     {

@@ -16,8 +16,9 @@ class AccountOrderController extends Controller
         abort_unless($user instanceof User, 401);
 
         $orders = $user->orders()
-            ->with(['items', 'addresses', 'payments'])
+            ->with(['items', 'addresses'])
             ->latest('placed_at')
+            ->latest('id')
             ->paginate(20);
 
         return OrderResource::collection($orders);

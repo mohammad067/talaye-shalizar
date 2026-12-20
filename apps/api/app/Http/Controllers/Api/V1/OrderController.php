@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\Orders\CheckoutSnapshot;
 use App\Actions\Orders\PlaceGuestOrder;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\PlaceGuestOrderRequest;
@@ -16,28 +17,28 @@ class OrderController extends Controller
     public function store(
         PlaceGuestOrderRequest $request,
         PlaceGuestOrder $placeGuestOrder,
+        CheckoutSnapshot $checkout,
     ): JsonResponse {
         $validated = $request->validated();
         $user = $request->user();
 
         abort_unless($user instanceof User, 401);
 
-        $result = $placeGuestOrder->handle(
-            $validated['cartId'],
-            $request->header('X-Cart-Token'),
-            $validated['_idempotency_key'],
-            $user,
-            [
-                'customer' => $validated['customer'],
-                'shippingAddress' => $validated['shippingAddress'],
-                'shippingMethod' => $validated['shippingMethod'],
-                'customerNote' => $validated['customerNote'] ?? null,
-            ],
-        );
+        $cartToken = $request->header('X-Cart-Token');
+        if (isset($validated['items'])) {
+            [$order, $created] = $checkout->handle($user, $validated, $cartToken);
+        } else {
+            // Preserve the cart-only API used by existing clients.
+            $result = $placeGuestOrder->handle(
+                $validated['cartId'], $cartToken, $validated['_idempotency_key'], $user, $validated,
+            );
+            $order = $result->order;
+            $created = $result->created;
+        }
 
-        return OrderResource::make($result->order)
+        return OrderResource::make($order)
             ->response()
-            ->setStatusCode($result->created ? 201 : 200)
+            ->setStatusCode($created ? 201 : 200)
             ->header('Cache-Control', 'no-store');
     }
 

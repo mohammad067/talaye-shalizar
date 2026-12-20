@@ -63,7 +63,7 @@ class Order extends Model
 
     public function loadGuestDetails(): self
     {
-        return $this->load(['items', 'addresses', 'payments']);
+        return $this->load(['items', 'addresses']);
     }
 
     public function hasUnsettledPayment(): bool

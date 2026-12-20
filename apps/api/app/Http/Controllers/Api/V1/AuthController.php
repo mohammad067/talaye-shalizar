@@ -10,6 +10,7 @@ use App\Http\Requests\Api\V1\RegisterRequest;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -17,13 +18,15 @@ class AuthController extends Controller
 {
     public function register(RegisterRequest $request): JsonResponse
     {
-        $user = User::query()->create([
-            ...$request->safe()->only(['name', 'phone', 'password']),
-            'role' => UserRole::Customer,
-            'status' => UserStatus::Active,
-        ]);
+        return DB::transaction(function () use ($request): JsonResponse {
+            $user = User::query()->create([
+                ...$request->safe()->only(['name', 'phone', 'password']),
+                'role' => UserRole::Customer,
+                'status' => UserStatus::Active,
+            ]);
 
-        return $this->tokenResponse($user, 201);
+            return $this->tokenResponse($user, 201);
+        });
     }
 
     public function login(LoginRequest $request): JsonResponse
@@ -34,9 +37,12 @@ class AuthController extends Controller
             return response()->json(['message' => 'شماره موبایل یا رمز عبور نادرست است.'], 422);
         }
 
-        $user->update(['last_login_at' => now()]);
+        return DB::transaction(function () use ($user): JsonResponse {
+            $user->last_login_at = now();
+            $user->save();
 
-        return $this->tokenResponse($user);
+            return $this->tokenResponse($user);
+        });
     }
 
     public function me(Request $request): JsonResponse

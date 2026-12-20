@@ -5,10 +5,11 @@ namespace App\Http\Middleware;
 use App\Enums\UserStatus;
 use App\Models\ApiToken;
 use Closure;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-class AuthenticateApiToken
+class AuthenticateApiToken implements AuthenticatesRequests
 {
     /** @param  Closure(Request): Response  $next */
     public function handle(Request $request, Closure $next): Response

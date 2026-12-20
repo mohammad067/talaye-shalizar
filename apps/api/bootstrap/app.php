@@ -1,9 +1,13 @@
 <?php
 
 use App\Exceptions\Domain\CartUnavailable;
+use App\Exceptions\Domain\CheckoutConflict;
 use App\Exceptions\Domain\EmptyCart;
 use App\Exceptions\Domain\InsufficientStock;
+use App\Http\Middleware\ApiRequestContext;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\NormalizeMobile;
+use App\Http\Middleware\ThrottleApiByIp;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,15 +21,33 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // The application can be served behind HTTPS reverse proxies (for
-        // example a tunnel in development or Nginx in production). Trust the
-        // forwarded protocol/host so Filament and Livewire generate HTTPS
-        // asset and update URLs instead of browser-blocked HTTP URLs.
-        $middleware->trustProxies(at: '*');
+        $middleware->prepend(ApiRequestContext::class);
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+        );
 
+        $middleware->api(prepend: [NormalizeMobile::class, ThrottleApiByIp::class]);
         $middleware->alias(['auth.api' => AuthenticateApiToken::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontReport([CartUnavailable::class, EmptyCart::class, InsufficientStock::class, CheckoutConflict::class]);
+        $exceptions->report(function (Throwable $exception) {
+            if (app()->bound('request') && request()->is('api/*')) {
+                ApiRequestContext::report(request(), $exception);
+
+                return false;
+            }
+        });
+
+        $exceptions->render(function (CheckoutConflict $exception, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json(['error' => [
+                    'code' => 'CHECKOUT_CONFLICT',
+                    'message' => 'این درخواست قبلاً با اطلاعات دیگری ثبت شده است. تاریخچه سفارش‌ها را بررسی کنید.',
+                ]], 409);
+            }
+        });
+
         $exceptions->render(function (EmptyCart $exception, Request $request) {
             if (! $request->is('api/*')) {
                 return null;

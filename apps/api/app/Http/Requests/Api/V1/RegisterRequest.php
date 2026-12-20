@@ -22,20 +22,14 @@ class RegisterRequest extends FormRequest
         ];
     }
 
-    protected function prepareForValidation(): void
+    public function messages(): array
     {
-        $phone = $this->input('phone');
-
-        if (is_string($phone)) {
-            $this->merge(['phone' => $this->translateDigits($phone)]);
-        }
-    }
-
-    private function translateDigits(string $value): string
-    {
-        return strtr($value, [
-            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
-            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
-        ]);
+        return [
+            'phone.regex' => 'شمارهٔ موبایل را کامل وارد کنید.',
+            'phone.unique' => 'این شماره قبلاً ثبت شده است. وارد حساب شوید یا رمزتان را بازیابی کنید.',
+            'name.required' => 'نام و نام خانوادگی را وارد کنید.',
+            'password.confirmed' => 'رمز عبور با تکرار آن یکسان نیست.',
+            'password.min' => 'رمز عبور باید حداقل ۸ نویسه داشته باشد.',
+        ];
     }
 }

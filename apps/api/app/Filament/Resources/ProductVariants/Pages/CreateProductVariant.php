@@ -2,29 +2,20 @@
 
 namespace App\Filament\Resources\ProductVariants\Pages;
 
-use App\Actions\Inventory\AdjustInventory;
+use App\Actions\Catalog\SaveProductVariant;
 use App\Filament\Resources\ProductVariants\ProductVariantResource;
-use App\Models\User;
+use App\Models\Product;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class CreateProductVariant extends CreateRecord
 {
     protected static string $resource = ProductVariantResource::class;
 
-    protected int $stockOnHand = 0;
-
-    /** @param array<string, mixed> $data @return array<string, mixed> */
-    protected function mutateFormDataBeforeCreate(array $data): array
+    protected function handleRecordCreation(array $data): Model
     {
-        $this->stockOnHand = (int) ($data['stock_on_hand'] ?? 0);
-        unset($data['stock_on_hand']);
+        $product = Product::query()->findOrFail($data['product_id']);
 
-        return $data;
-    }
-
-    protected function afterCreate(): void
-    {
-        $user = auth()->user();
-        app(AdjustInventory::class)->handle($this->record, $this->stockOnHand, $user instanceof User ? $user : null);
+        return app(SaveProductVariant::class)->handle($product, $data, auth()->user());
     }
 }

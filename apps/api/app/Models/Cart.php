@@ -39,7 +39,7 @@ class Cart extends Model
     {
         return $this->load([
             'items.variant.inventoryItem',
-            'items.variant.product.images',
+            'items.variant.product.firstImage',
         ]);
     }
 

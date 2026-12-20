@@ -15,7 +15,7 @@ class ProductVariantResource extends JsonResource
     public function toArray(Request $request): array
     {
         $availableQuantity = $this->tracks_stock
-            ? ($this->inventoryItem?->availableQuantity() ?? 0)
+            ? max(0, (int) $this->on_hand - (int) $this->reserved)
             : null;
 
         return [
@@ -29,7 +29,6 @@ class ProductVariantResource extends JsonResource
             'allowsBackorder' => $this->allows_backorder,
             'availableQuantity' => $availableQuantity,
             'inStock' => ! $this->tracks_stock || $this->allows_backorder || $availableQuantity > 0,
-            'images' => ProductImageResource::collection($this->whenLoaded('images')),
         ];
     }
 }

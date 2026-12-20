@@ -6,9 +6,11 @@ use App\Enums\InventoryMovementType;
 use App\Enums\InventoryReservationStatus;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
+use App\Models\InventoryReservation;
 use App\Models\Order;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class ReleaseInventoryForOrder
 {
@@ -28,11 +30,17 @@ class ReleaseInventoryForOrder
                 ->lockForUpdate()
                 ->get();
 
+            if ($reservations->isEmpty()) {
+                return;
+            }
+
+            $inventory = InventoryItem::lockForVariants($reservations->pluck('product_variant_id')->all());
+            $movements = [];
             foreach ($reservations as $reservation) {
-                $inventoryItem = InventoryItem::query()
-                    ->where('product_variant_id', $reservation->product_variant_id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
+                $inventoryItem = $inventory->get($reservation->product_variant_id);
+                if ($inventoryItem === null) {
+                    throw new DomainException('Cannot release a reservation without an inventory item.');
+                }
 
                 if ($inventoryItem->reserved < $reservation->quantity) {
                     throw new DomainException('Reserved inventory cannot become negative.');
@@ -41,7 +49,8 @@ class ReleaseInventoryForOrder
                 $inventoryItem->reserved -= $reservation->quantity;
                 $inventoryItem->save();
 
-                InventoryMovement::query()->create([
+                $movements[] = [
+                    'public_id' => (string) Str::ulid(),
                     'product_variant_id' => $reservation->product_variant_id,
                     'type' => InventoryMovementType::ReservationRelease,
                     'on_hand_delta' => 0,
@@ -52,13 +61,16 @@ class ReleaseInventoryForOrder
                     'reference_type' => 'order',
                     'reference_id' => $lockedOrder->public_id,
                     'metadata' => ['final_status' => $finalStatus->value],
-                ]);
+                ];
+            }
 
-                $reservation->update([
+            InventoryMovement::query()->fillAndInsert($movements);
+            InventoryReservation::query()
+                ->whereKey($reservations->modelKeys())
+                ->update([
                     'status' => $finalStatus,
                     'released_at' => now(),
                 ]);
-            }
         }, attempts: 3);
     }
 }

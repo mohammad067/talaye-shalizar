@@ -29,7 +29,7 @@ class AnalyticsIngestService
 
         return DB::transaction(function () use ($payload, $request): int {
             $session = $this->resolveSession($payload, $request);
-            $inserted = 0;
+            $rows = [];
 
             foreach ($payload['events'] as $event) {
                 $properties = is_array($event['properties'] ?? null) ? $event['properties'] : [];
@@ -42,7 +42,7 @@ class AnalyticsIngestService
                     ? (string) $event['id']
                     : 'search:'.Str::lower($searchQuery).':'.(((int) ($properties['resultCount'] ?? 0)) === 0 ? 'empty' : 'success');
 
-                $inserted += AnalyticsEvent::query()->insertOrIgnore([
+                $rows[] = [
                     'analytics_session_id' => $session->id,
                     'event_hash' => $this->hash($payload['sessionId'].':'.$eventIdentity),
                     'event_type' => $eventType->value,
@@ -57,9 +57,10 @@ class AnalyticsIngestService
                     'event_date' => $occurredAt->setTimezone((string) config('analytics.timezone'))->toDateString(),
                     'occurred_at' => $occurredAt,
                     'created_at' => now(),
-                ]);
+                ];
             }
 
+            $inserted = AnalyticsEvent::query()->insertOrIgnore($rows);
             $session->forceFill(['last_seen_at' => now()])->save();
 
             return $inserted;

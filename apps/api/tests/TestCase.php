@@ -4,7 +4,7 @@ namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use RuntimeException;
-use Tests\Support\EnsureIsolatedMariaDb;
+use Tests\Support\EnsureIsolatedMySql;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -37,17 +37,9 @@ abstract class TestCase extends BaseTestCase
             return;
         }
 
-        if (env('REQUIRE_MARIADB', false)) {
-            EnsureIsolatedMariaDb::assert(
-                expectedDatabase: 'talaye_shalizar_test',
-                expectedUsername: 'talaye_test',
-            );
-
-            return;
-        }
-
-        if (! str_ends_with($database, '_test')) {
-            throw new RuntimeException("Refusing to refresh non-test database [{$database}].");
-        }
+        EnsureIsolatedMySql::assert(
+            expectedDatabase: 'talaye_shalizar_test',
+            expectedUsername: 'talaye_test',
+        );
     }
 }

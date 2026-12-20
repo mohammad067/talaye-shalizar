@@ -20,15 +20,8 @@ class LoginRequest extends FormRequest
         ];
     }
 
-    protected function prepareForValidation(): void
+    public function messages(): array
     {
-        $phone = $this->input('phone');
-
-        if (is_string($phone)) {
-            $this->merge(['phone' => strtr($phone, [
-                '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
-                '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
-            ])]);
-        }
+        return ['phone.regex' => 'شمارهٔ موبایل را کامل وارد کنید.'];
     }
 }

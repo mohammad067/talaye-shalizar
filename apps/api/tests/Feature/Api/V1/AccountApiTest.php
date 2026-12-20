@@ -56,6 +56,17 @@ class AccountApiTest extends TestCase
             ->assertJsonPath('data.0.id', $ownOrder->public_id);
     }
 
+    public function test_order_history_breaks_equal_placement_times_by_id_across_pages(): void
+    {
+        [$user, $headers] = $this->authenticatedUser();
+        $orders = Order::factory()->count(21)->create(['user_id' => $user->id, 'placed_at' => now()]);
+
+        $this->getJson('/api/v1/account/orders', $headers)->assertOk()
+            ->assertJsonCount(20, 'data')->assertJsonPath('data.0.id', $orders->last()->public_id);
+        $this->getJson('/api/v1/account/orders?page=2', $headers)->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $orders->first()->public_id);
+    }
+
     public function test_password_reset_and_phone_verification_use_single_use_otp_codes(): void
     {
         [$user, $headers] = $this->authenticatedUser();

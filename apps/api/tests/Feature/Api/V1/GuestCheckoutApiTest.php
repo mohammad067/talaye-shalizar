@@ -29,6 +29,65 @@ class GuestCheckoutApiTest extends TestCase
 
     private ?string $authToken = null;
 
+    public function test_snapshot_retry_survives_lost_cart_credentials_and_sold_out_inventory(): void
+    {
+        [$cart, $token, $variant, $inventory] = $this->createCartWithItem(2);
+        $key = 'checkout-request-0000000000000001';
+        $items = [['variantId' => $variant->public_id, 'quantity' => 2]];
+        $created = $this->postGuestOrder($cart, $token, $key, compact('items'))->assertCreated();
+        $retry = $this->postGuestOrder($cart, '', $key, compact('items'), false);
+        $retry->assertOk()->assertJsonPath('data.id', $created->json('data.id'));
+
+        $this->postGuestOrder($cart, $token, $key, [
+            'items' => $items, 'shippingAddress' => ['city' => 'تهران'],
+        ])->assertConflict()->assertJsonPath('error.code', 'CHECKOUT_CONFLICT');
+        $items[0]['quantity'] = 1;
+        $this->postGuestOrder($cart, $token, $key, compact('items'))
+            ->assertConflict()->assertJsonPath('error.code', 'CHECKOUT_CONFLICT');
+        $this->assertDatabaseCount(Order::class, 1);
+        $this->assertDatabaseCount(InventoryReservation::class, 1);
+        $this->assertSame(2, $inventory->refresh()->reserved);
+    }
+
+    public function test_snapshot_without_cookies_rolls_back_an_invalid_cart_and_replays_a_success(): void
+    {
+        [$cart, , $variant, $inventory] = $this->createCartWithItem(2);
+        $key = 'checkout-request-0000000000000002';
+        $items = [['variantId' => $variant->public_id, 'quantity' => 3]];
+        $this->postGuestOrder($cart, '', $key, compact('items'), false)
+            ->assertConflict()->assertJsonPath('error.code', 'INSUFFICIENT_STOCK');
+        $this->assertDatabaseCount(Cart::class, 1);
+        $this->assertDatabaseCount(Order::class, 0);
+        $this->assertSame(0, $inventory->refresh()->reserved);
+
+        $items[0]['quantity'] = 1;
+        $this->postGuestOrder($cart, '', $key, compact('items'), false)->assertCreated();
+        $this->postGuestOrder($cart, '', $key, compact('items'), false)->assertOk();
+        $this->assertDatabaseCount(Cart::class, 2);
+        $this->assertDatabaseCount(Order::class, 1);
+        $this->assertSame(1, $inventory->refresh()->reserved);
+    }
+
+    public function test_a_snapshot_key_cannot_replay_another_customers_order(): void
+    {
+        [$cart, , $variant] = $this->createCartWithItem(2);
+        $items = [['variantId' => $variant->public_id, 'quantity' => 2]];
+        $key = 'checkout-request-0000000000000003';
+        $this->postGuestOrder($cart, '', $key, compact('items'), false)->assertCreated();
+
+        $this->authUser = User::factory()->create();
+        $this->authToken = 'second-customer-test-token-at-least-thirty-two-characters';
+        $this->authUser->apiTokens()->create([
+            'token_hash' => hash('sha256', $this->authToken),
+            'expires_at' => now()->addDay(),
+        ]);
+
+        $this->postGuestOrder($cart, '', $key, compact('items'), false)
+            ->assertConflict()->assertJsonPath('error.code', 'INSUFFICIENT_STOCK')
+            ->assertJsonMissingPath('data.orderNumber');
+        $this->assertDatabaseCount(Order::class, 1);
+    }
+
     public function test_authenticated_customer_can_place_and_read_an_order(): void
     {
         [$cart, $cartToken, $variant, $inventoryItem] = $this->createCartWithItem();
@@ -232,11 +291,12 @@ class GuestCheckoutApiTest extends TestCase
         string $cartToken,
         string $idempotencyKey,
         array $overrides = [],
+        bool $withCart = true,
     ): TestResponse {
         return $this->postJson(
             route('api.v1.orders.store'),
             array_replace_recursive([
-                'cartId' => $cart->public_id,
+                ...($withCart ? ['cartId' => $cart->public_id] : []),
                 'customer' => [
                     'name' => 'رضا احمدی',
                     'phone' => '۰۹۱۲۱۲۳۴۵۶۷',
@@ -253,7 +313,7 @@ class GuestCheckoutApiTest extends TestCase
             ], $overrides),
             [
                 ...$this->authHeaders(),
-                'X-Cart-Token' => $cartToken,
+                ...($withCart ? ['X-Cart-Token' => $cartToken] : []),
                 'X-Idempotency-Key' => $idempotencyKey,
             ],
         );

@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'slow_request_ms' => max(1, (int) env('API_SLOW_REQUEST_MS', 1500)),
+
     'auth' => [
         'token_ttl_days' => (int) env('API_TOKEN_TTL_DAYS', 30),
     ],

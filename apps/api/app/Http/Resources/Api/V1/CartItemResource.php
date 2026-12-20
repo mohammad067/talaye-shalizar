@@ -34,7 +34,7 @@ class CartItemResource extends JsonResource
                 'id' => $product->public_id,
                 'slug' => $product->slug,
                 'name' => $product->name,
-                'image' => ProductImageResource::make($product->images->first()),
+                'image' => ProductImageResource::make($product->firstImage),
             ],
         ];
     }

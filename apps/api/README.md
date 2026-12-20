@@ -10,20 +10,24 @@ The detailed decisions, state machines, and delivery order are documented in
 
 ## Local setup
 
+Complete the [MySQL 8.4 setup](../../infra/mysql/README.md) first.
+Use `php artisan admin:create` once if you need a local administrator.
+From `apps/api` run each of these commands in a separate terminal.
+
 ```bash
-composer install
-copy .env.example .env
-php artisan key:generate
-php artisan migrate --seed
-php artisan admin:create
 php artisan serve
-php artisan queue:work --queue=notifications,maintenance,default --tries=5 --timeout=120
+php artisan queue:work database --queue=notifications,maintenance,default --tries=5 --timeout=120
 php artisan schedule:work
 ```
 
-Run the queue worker and scheduler in separate terminals during local
-development. Production uses the systemd worker and one-minute timer in
-`deploy/production`; do not run both a timer and cron scheduler together.
+For [local Redis on Windows](../../infra/redis/README.md), use
+`.\infra\redis\Start-Local.ps1 -Workers` from the repository root in place of
+the queue command above. It starts both Redis and database workers. Keep
+the API and a single scheduler running separately. After code or configuration
+changes run `php artisan queue:restart` and start the workers again once they exit.
+
+Production uses the two systemd workers and one-minute timer in
+`deploy/production`. Run only one scheduler.
 
 The API runs at `http://localhost:8000`. The Next.js development origin is
 allowed through `CORS_ALLOWED_ORIGINS`.
@@ -39,7 +43,8 @@ putting the password in shell history.
   shipment schema.
 - Explicit backed enums and model relationships/casts.
 - Public ULIDs while internal foreign keys remain numeric.
-- Read-only catalog API with filtering and cursor pagination.
+- Read-only catalog API with server-side search, combined offer filters,
+  numbered storefront pages, and cursor pagination for other clients.
 - Customer authentication, profile, saved addresses, order history, password
   recovery, and Kavenegar-compatible phone verification.
 - Guest-cart API protected by a one-time plain token whose SHA-256 hash is the
@@ -69,6 +74,7 @@ putting the password in shell history.
 GET    /api/v1/products
 GET    /api/v1/products/{slug}
 POST   /api/v1/carts
+PUT    /api/v1/carts/sync
 GET    /api/v1/carts/{cartId}
 PUT    /api/v1/carts/{cartId}/items/{variantId}
 DELETE /api/v1/carts/{cartId}/items/{variantId}
@@ -81,7 +87,8 @@ GET    /api/v1/orders/{orderId}
 POST   /api/v1/analytics/events
 ```
 
-`POST /carts` returns `meta.cartToken` once. Send it as `X-Cart-Token` for all
+`POST /carts` and the first non-empty `PUT /carts/sync` return `meta.cartToken`
+when creating a cart. Send it as `X-Cart-Token` for all
 later guest-cart calls. In the Next.js app this token should live in a secure,
 HTTP-only cookie managed by the BFF layer, never in local storage.
 
@@ -92,9 +99,10 @@ items. Notification delivery is intentionally deferred until an SMS/email
 provider and consent policy are selected.
 
 `POST /orders` accepts recipient and shipping data only after authentication.
-It requires the bearer token, `X-Cart-Token`, and `X-Idempotency-Key`. The order
-is always linked to the authenticated customer. Password and plain API tokens
-are never stored directly.
+Send a bearer token, `X-Idempotency-Key` and an `items` snapshot. An existing
+cart requires both `cartId` and `X-Cart-Token`. Older cart-only callers still
+work. The order belongs to the authenticated customer. See
+[error handling and checkout recovery](../../docs/17-error-handling.md).
 
 The storefront sends analytics batches to its same-origin `/api/analytics`
 proxy. That server route forwards them to `POST /api/v1/analytics/events`, so

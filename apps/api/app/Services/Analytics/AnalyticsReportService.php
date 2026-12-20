@@ -8,7 +8,7 @@ use App\Models\AnalyticsEvent;
 use App\Models\AnalyticsSession;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class AnalyticsReportService
@@ -19,19 +19,41 @@ class AnalyticsReportService
         $days = in_array($days, [7, 14, 30], true) ? $days : 7;
         $timezone = (string) config('analytics.timezone');
         $today = CarbonImmutable::now($timezone)->startOfDay();
+        $ttl = config('cache.report_ttl');
+
+        if ($ttl <= 0) {
+            return $this->buildDashboard($days, $today);
+        }
+
+        return Cache::store(config('cache.storefront'))->remember(
+            'reports:analytics:v2:'.$today->toDateString().':'.$days,
+            $ttl,
+            fn () => $this->buildDashboard($days, $today),
+        );
+    }
+
+    private function buildDashboard(int $days, CarbonImmutable $today): array
+    {
         $fromDate = $today->subDays($days - 1)->toDateString();
         $toDate = $today->toDateString();
         $previousFrom = $today->subDays(($days * 2) - 1)->toDateString();
         $previousTo = $today->subDays($days)->toDateString();
-        $todayViews = $this->humanPageViews($toDate, $toDate);
+        // All supported periods fit in the 30 daily rows already needed for the chart.
+        $trend = $this->trend($today->subDays(29)->toDateString(), $toDate);
+        $period = array_slice($trend, -$days);
+        $viewsByDate = array_column($period, 'views', 'date');
+        $todayViews = $viewsByDate[$toDate];
         $yesterday = $today->subDay()->toDateString();
-        $periodViews = $this->humanPageViews($fromDate, $toDate);
+        $periodViews = array_sum($viewsByDate);
         $previousViews = $this->humanPageViews($previousFrom, $previousTo);
-        $uniqueVisitors = $this->uniqueVisitors($fromDate, $toDate);
+        $funnel = $this->funnel($fromDate, $toDate);
+        $uniqueVisitors = array_column($funnel, 'visitors', 'key')[AnalyticsEventType::PageView->value];
         $botViews = $this->botPageViews($fromDate, $toDate);
         $allViews = $periodViews + $botViews;
-        $friction = $this->frictionCount($fromDate, $toDate);
-        $aiSessions = $this->sessionCount($fromDate, $toDate, 'ai');
+        $friction = array_sum(array_column($period, 'friction'));
+        $sources = $this->sourceBreakdown($fromDate, $toDate);
+        $humanSessions = array_sum(array_column($sources, 'total'));
+        $aiSessions = array_column($sources, 'total', 'key')['ai'] ?? 0;
 
         return [
             'days' => $days,
@@ -39,25 +61,27 @@ class AnalyticsReportService
             'to' => $toDate,
             'cards' => [
                 'today_views' => $todayViews,
-                'today_unique' => $this->uniqueVisitors($toDate, $toDate),
-                'today_change' => $this->change($todayViews, $this->humanPageViews($yesterday, $yesterday)),
+                'today_unique' => $this->humanEvents($toDate, $toDate)
+                    ->where('analytics_events.event_type', AnalyticsEventType::PageView->value)
+                    ->distinct()->count('analytics_sessions.visitor_hash'),
+                'today_change' => $this->change($todayViews, $viewsByDate[$yesterday]),
                 'period_views' => $periodViews,
                 'period_unique' => $uniqueVisitors,
                 'period_change' => $this->change($periodViews, $previousViews),
                 'ai_sessions' => $aiSessions,
-                'ai_share' => $this->percentage($aiSessions, max($this->humanSessions($fromDate, $toDate), 1)),
+                'ai_share' => $this->percentage($aiSessions, $humanSessions),
                 'bot_views' => $botViews,
                 'bot_share' => $this->percentage($botViews, max($allViews, 1)),
                 'friction' => $friction,
                 'friction_rate' => $this->percentage($friction, max($periodViews, 1)),
             ],
-            'trend' => $this->trend($today->subDays(29)->toDateString(), $toDate),
-            'sources' => $this->sourceBreakdown($fromDate, $toDate),
+            'trend' => $trend,
+            'sources' => $sources,
             'ai_sources' => $this->aiSourceBreakdown($fromDate, $toDate),
             'devices' => $this->deviceBreakdown($fromDate, $toDate),
             'top_pages' => $this->topPages($fromDate, $toDate),
             'searches' => $this->searchReport($fromDate, $toDate),
-            'funnel' => $this->funnel($fromDate, $toDate),
+            'funnel' => $funnel,
             'friction' => $this->frictionReport($fromDate, $toDate),
             'last_calculated_at' => AnalyticsDailySummary::query()->max('calculated_at'),
         ];
@@ -80,52 +104,19 @@ class AnalyticsReportService
             ->count();
     }
 
-    private function uniqueVisitors(string $from, string $to, ?AnalyticsEventType $type = null): int
-    {
-        $query = $this->humanEvents($from, $to)
-            ->when(
-                $type,
-                fn (Builder $query, AnalyticsEventType $type): Builder => $query->where('analytics_events.event_type', $type->value),
-                fn (Builder $query): Builder => $query->where('analytics_events.event_type', AnalyticsEventType::PageView->value),
-            );
-
-        return $query->distinct()->count('analytics_sessions.visitor_hash');
-    }
-
-    private function frictionCount(string $from, string $to): int
-    {
-        return $this->humanEvents($from, $to)
-            ->whereIn('analytics_events.event_type', $this->frictionTypes())
-            ->count();
-    }
-
-    private function humanSessions(string $from, string $to): int
-    {
-        return $this->sessions($from, $to)->where('is_bot', false)->count();
-    }
-
-    private function sessionCount(string $from, string $to, string $channel): int
-    {
-        return $this->sessions($from, $to)
-            ->where('is_bot', false)
-            ->where('traffic_channel', $channel)
-            ->count();
-    }
-
     /** @return list<array{date: string, label: string, views: int, friction: int}> */
     private function trend(string $from, string $to): array
     {
-        $rows = AnalyticsEvent::query()
-            ->join('analytics_sessions', 'analytics_sessions.id', '=', 'analytics_events.analytics_session_id')
-            ->whereBetween('analytics_events.event_date', [$from, $to])
+        $rows = $this->humanEvents($from, $to)
+            ->whereIn('analytics_events.event_type', [AnalyticsEventType::PageView->value, ...$this->frictionTypes()])
             ->select('analytics_events.event_date')
             ->selectRaw(
-                'SUM(CASE WHEN analytics_events.event_type = ? AND analytics_sessions.is_bot = ? THEN 1 ELSE 0 END) as views',
-                [AnalyticsEventType::PageView->value, 0],
+                'COUNT(CASE WHEN analytics_events.event_type = ? THEN 1 END) as views',
+                [AnalyticsEventType::PageView->value],
             )
             ->selectRaw(
-                'SUM(CASE WHEN analytics_events.event_type IN (?, ?, ?) AND analytics_sessions.is_bot = ? THEN 1 ELSE 0 END) as friction',
-                [...$this->frictionTypes(), 0],
+                'COUNT(CASE WHEN analytics_events.event_type <> ? THEN 1 END) as friction',
+                [AnalyticsEventType::PageView->value],
             )
             ->groupBy('analytics_events.event_date')
             ->get()
@@ -168,12 +159,13 @@ class AnalyticsReportService
             ->where('is_bot', false)
             ->where('traffic_channel', 'ai');
 
-        $total = (clone $query)->count();
-
-        return $query->select('traffic_source', DB::raw('COUNT(*) as total'))
+        $rows = $query->select('traffic_source', DB::raw('COUNT(*) as total'))
             ->groupBy('traffic_source')
             ->orderByDesc('total')
-            ->get()
+            ->get();
+        $total = (int) $rows->sum('total');
+
+        return $rows
             ->map(fn (AnalyticsSession $row): array => [
                 'key' => (string) ($row->traffic_source ?? 'other'),
                 'label' => (string) ($row->traffic_source ?? 'سایر'),
@@ -196,12 +188,13 @@ class AnalyticsReportService
     private function breakdown(string $from, string $to, string $column, array $labels): array
     {
         $query = $this->sessions($from, $to)->where('is_bot', false);
-        $total = (clone $query)->count();
-
-        return $query->select($column, DB::raw('COUNT(*) as total'))
+        $rows = $query->select($column, DB::raw('COUNT(*) as total'))
             ->groupBy($column)
             ->orderByDesc('total')
-            ->get()
+            ->get();
+        $total = (int) $rows->sum('total');
+
+        return $rows
             ->map(fn (AnalyticsSession $row): array => [
                 'key' => (string) $row->getAttribute($column),
                 'label' => $labels[(string) $row->getAttribute($column)] ?? (string) $row->getAttribute($column),
@@ -231,8 +224,11 @@ class AnalyticsReportService
     {
         $searches = $this->humanEvents($from, $to)
             ->where('analytics_events.event_type', AnalyticsEventType::Search->value);
-        $total = (clone $searches)->count();
-        $zeroTotal = (clone $searches)->where('analytics_events.result_count', 0)->count();
+        $counts = (clone $searches)
+            ->selectRaw('COUNT(*) as total, COUNT(CASE WHEN analytics_events.result_count = 0 THEN 1 END) as empty_searches')
+            ->toBase()->first();
+        $total = (int) $counts->total;
+        $zeroTotal = (int) $counts->empty_searches;
 
         $terms = (clone $searches)
             ->where('analytics_events.result_count', 0)
@@ -282,10 +278,17 @@ class AnalyticsReportService
             AnalyticsEventType::CheckoutStarted->value => 'شروع ثبت سفارش',
             AnalyticsEventType::OrderCreated->value => 'ثبت سفارش',
         ];
-        $base = max($this->uniqueVisitors($from, $to), 1);
+        $counts = $this->humanEvents($from, $to)
+            ->whereIn('analytics_events.event_type', array_keys($steps))
+            ->select('analytics_events.event_type')
+            ->selectRaw('COUNT(DISTINCT analytics_sessions.visitor_hash) as visitors')
+            ->groupBy('analytics_events.event_type')
+            ->toBase()
+            ->pluck('visitors', 'event_type');
+        $base = (int) $counts->get(AnalyticsEventType::PageView->value, 0);
 
-        return collect($steps)->map(function (string $label, string $type) use ($from, $to, $base): array {
-            $visitors = $this->uniqueVisitors($from, $to, AnalyticsEventType::from($type));
+        return collect($steps)->map(function (string $label, string $type) use ($counts, $base): array {
+            $visitors = (int) $counts->get($type, 0);
 
             return [
                 'key' => $type,
@@ -296,7 +299,7 @@ class AnalyticsReportService
         })->values()->all();
     }
 
-    /** @return array{counts: list<array{type: string, label: string, total: int}>, latest: Collection<int, AnalyticsEvent>} */
+    /** @return array{counts: list<array{type: string, label: string, total: int}>, latest: list<array<string, string|null>>} */
     private function frictionReport(string $from, string $to): array
     {
         $labels = [
@@ -318,14 +321,24 @@ class AnalyticsReportService
                 'total' => (int) $row->getAttribute('total'),
             ])->all();
 
-        $latest = AnalyticsEvent::query()
-            ->with('session:id,device_type')
-            ->whereBetween('event_date', [$from, $to])
-            ->whereIn('event_type', array_keys($labels))
-            ->whereHas('session', fn (Builder $query): Builder => $query->where('is_bot', false))
-            ->latest('occurred_at')
+        // Cache only the six displayed scalars. No models or session identifiers.
+        $latest = $this->humanEvents($from, $to)
+            ->whereIn('analytics_events.event_type', array_keys($labels))
+            ->latest('analytics_events.occurred_at')
             ->limit(15)
-            ->get();
+            ->get([
+                'analytics_events.event_type', 'analytics_events.occurred_at',
+                'analytics_events.page_path', 'analytics_events.element_label',
+                'analytics_events.error_message', 'analytics_sessions.device_type',
+            ])
+            ->map(fn (AnalyticsEvent $event): array => [
+                'type' => $event->event_type->value,
+                'occurred_at' => $event->occurred_at?->toIso8601String(),
+                'page_path' => $event->page_path,
+                'element_label' => $event->element_label,
+                'error_message' => $event->error_message,
+                'device_type' => $event->getAttribute('device_type'),
+            ])->all();
 
         return compact('counts', 'latest');
     }

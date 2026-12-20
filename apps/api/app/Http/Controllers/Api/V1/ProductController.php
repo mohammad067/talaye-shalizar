@@ -7,101 +7,66 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\ListProductsRequest;
 use App\Http\Resources\Api\V1\ProductResource;
 use App\Models\Product;
-use App\Models\ProductVariant;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Services\Catalog\CatalogCache;
+use App\Services\Catalog\StorefrontCatalog;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ProductController extends Controller
 {
+    public function __construct(
+        private readonly CatalogCache $cache,
+        private readonly StorefrontCatalog $catalog,
+    ) {}
+
     public function index(ListProductsRequest $request): AnonymousResourceCollection
     {
         $filters = $request->validated();
-        $query = $this->storefrontQuery()
-            ->when($filters['search'] ?? null, function (Builder $query, string $search): void {
-                $query->where(function (Builder $query) use ($search): void {
-                    $query
-                        ->where('name', 'like', "%{$search}%")
-                        ->orWhere('rice_variety', 'like', "%{$search}%")
-                        ->orWhere('origin_city', 'like', "%{$search}%");
-                });
-            })
-            ->when($filters['category'] ?? null, fn (Builder $query, string $slug): Builder => $query->whereHas(
-                'category',
-                fn (Builder $categoryQuery): Builder => $categoryQuery->where('slug', $slug)->where('is_active', true),
-            ))
-            ->when($filters['province'] ?? null, fn (Builder $query, string $province): Builder => $query->where('origin_province', $province))
-            ->when($filters['variety'] ?? null, fn (Builder $query, string $variety): Builder => $query->where('rice_variety', $variety))
-            ->when(array_key_exists('featured', $filters), fn (Builder $query): Builder => $query->where('is_featured', $filters['featured']));
+        $query = $this->catalog->products($filters);
+        $limit = (int) ($filters['limit'] ?? 12);
+        // Keep cursor links for API consumers. Numbered pages carry total counts.
+        $products = isset($filters['page'])
+            ? $query->paginate($limit, page: (int) $filters['page'])
+            : $query->cursorPaginate($limit);
+        $products->withQueryString();
+        $resources = $this->cache->resources($products->getCollection());
+        $products->through(fn (Product $product) => $resources[$product->id]);
 
-        match ($filters['sort'] ?? 'newest') {
-            'price_asc' => $query->orderBy($this->minimumPriceQuery()),
-            'price_desc' => $query->orderByDesc($this->minimumPriceQuery()),
-            default => $query->orderByDesc('published_at'),
-        };
+        $response = ProductResource::collection($products);
+        if ($request->boolean('facets')) {
+            $response->additional(['facets' => $this->catalog->facets()]);
+        }
 
-        $products = $query
-            ->orderByDesc('id')
-            ->cursorPaginate($filters['limit'] ?? 12)
-            ->withQueryString();
+        return $response;
+    }
 
-        return ProductResource::collection($products);
+    public function home(): AnonymousResourceCollection
+    {
+        $groups = [];
+        foreach ([
+            'selected' => ['sort' => 'rating', 'in_stock' => true],
+            'sale' => ['discounted' => true, 'in_stock' => true],
+            'gilan' => ['province' => 'گیلان', 'in_stock' => true],
+            'mazandaran' => ['province' => 'مازندران'],
+        ] as $key => $filters) {
+            $groups[$key] = $this->catalog->products($filters)->limit(4)->pluck('products.public_id')->all();
+        }
+
+        // Load shared products, stock and images once for all four rails.
+        $ids = array_unique(array_merge(...array_values($groups)));
+        $products = $this->catalog->products(['ids' => $ids])->get();
+
+        return ProductResource::collection(array_values($this->cache->resources($products)))
+            ->additional(['groups' => $groups]);
     }
 
     public function show(Product $product): ProductResource
     {
-        abort_unless(
-            $product->status === ProductStatus::Active
-            && $product->published_at?->isPast(),
-            404,
-        );
+        abort_unless($product->status === ProductStatus::Active && $product->published_at?->isPast(), 404);
 
-        $product->load([
-            'category',
-            'images',
-            'variants' => $this->loadActiveVariants(...),
-        ]);
-
+        $product->load($this->catalog->variants());
         abort_if($product->variants->isEmpty(), 404);
 
-        return ProductResource::make($product);
-    }
-
-    private function storefrontQuery(): Builder
-    {
-        return Product::query()
-            ->where('status', ProductStatus::Active->value)
-            ->whereNotNull('published_at')
-            ->where('published_at', '<=', now())
-            ->whereHas('variants', $this->filterActiveVariants(...))
-            ->with([
-                'category',
-                'images',
-                'variants' => $this->loadActiveVariants(...),
-            ]);
-    }
-
-    private function minimumPriceQuery(): Builder
-    {
-        return ProductVariant::query()
-            ->select('price_rials')
-            ->whereColumn('product_variants.product_id', 'products.id')
-            ->where('status', ProductStatus::Active->value)
-            ->orderBy('price_rials')
-            ->limit(1);
-    }
-
-    private function filterActiveVariants(Builder $query): void
-    {
-        $query->where('status', ProductStatus::Active->value);
-    }
-
-    private function loadActiveVariants(HasMany $query): void
-    {
-        $query
-            ->where('status', ProductStatus::Active->value)
-            ->with(['inventoryItem', 'images'])
-            ->orderBy('position')
-            ->orderBy('id');
+        return $this->cache->resources(new Collection([$product]))[$product->id];
     }
 }

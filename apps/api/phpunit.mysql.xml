@@ -11,6 +11,9 @@
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
+        <testsuite name="MySQL">
+            <directory>tests/Integration/MySql</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>
@@ -23,8 +26,12 @@
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
-        <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="mariadb" force="true"/>
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="STOREFRONT_CACHE_STORE" value="array" force="true"/>
+        <env name="API_RATE_LIMIT_STORE" value="array" force="true"/>
+        <env name="TRUSTED_PROXIES" value="" force="true"/>
+        <env name="DB_SOCKET" value="" force="true"/>
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
         <env name="DB_URL" value="" force="true"/>
         <env name="DB_HOST" value="127.0.0.1" force="true"/>
         <env name="DB_PORT" value="3307" force="true"/>
@@ -34,9 +41,8 @@
         <env name="DB_COLLATION" value="utf8mb4_unicode_ci" force="true"/>
         <env name="DB_ENGINE" value="InnoDB" force="true"/>
         <env name="DB_TIMEZONE" value="+00:00" force="true"/>
-        <env name="REQUIRE_MARIADB" value="true" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

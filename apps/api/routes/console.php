@@ -36,11 +36,19 @@ Schedule::job(new PruneAnalyticsJob, 'maintenance')
     ->withoutOverlapping(60)
     ->onOneServer();
 
-Schedule::command('queue:monitor database:maintenance,database:notifications,database:default --max=100')
-    ->name('queue:monitor')
-    ->everyMinute()
-    ->withoutOverlapping(5)
-    ->onOneServer();
+$workers = match (config('queue.default')) {
+    'storefront' => ['database', 'redis'],
+    'redis' => ['redis'],
+    default => ['database'],
+};
+
+foreach ($workers as $worker) {
+    Schedule::command("queue:monitor {$worker}:maintenance,{$worker}:notifications,{$worker}:default --max=100")
+        ->name($worker === 'database' ? 'queue:monitor' : 'queue:monitor:redis')
+        ->everyMinute()
+        ->withoutOverlapping(5)
+        ->onOneServer();
+}
 
 Schedule::command('queue:prune-failed --hours=720')
     ->name('queue:prune-failed')

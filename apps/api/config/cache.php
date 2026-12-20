@@ -17,6 +17,13 @@ return [
 
     'default' => env('CACHE_STORE', 'database'),
 
+    'limiter' => env('API_RATE_LIMIT_STORE', env('CACHE_STORE', 'database')),
+
+    // Keep scheduler and unique-job locks on one shared, durable default store.
+    'storefront' => env('STOREFRONT_CACHE_STORE', env('CACHE_STORE', 'database')),
+    'catalog_ttl' => (int) env('CATALOG_CACHE_SECONDS', 600),
+    'report_ttl' => (int) env('REPORT_CACHE_SECONDS', 30),
+
     /*
     |--------------------------------------------------------------------------
     | Cache Stores
@@ -95,6 +102,21 @@ return [
 
         'octane' => [
             'driver' => 'octane',
+        ],
+
+        'storefront' => [
+            'driver' => 'failover',
+            'stores' => ['redis', 'database'],
+        ],
+
+        'throttle' => [
+            'driver' => 'redis',
+            'connection' => 'throttle',
+        ],
+
+        'shared-limits' => [
+            'driver' => 'failover',
+            'stores' => ['throttle', 'database'],
         ],
 
         'failover' => [

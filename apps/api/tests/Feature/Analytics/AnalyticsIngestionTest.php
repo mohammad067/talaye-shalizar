@@ -12,11 +12,12 @@ use App\Models\User;
 use App\Services\Analytics\AnalyticsReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Tests\Support\AssertsQueryBudget;
 use Tests\TestCase;
 
 class AnalyticsIngestionTest extends TestCase
 {
-    use RefreshDatabase;
+    use AssertsQueryBudget, RefreshDatabase;
 
     public function test_it_stores_anonymous_events_with_hashed_identifiers_and_classification(): void
     {
@@ -53,6 +54,65 @@ class AnalyticsIngestionTest extends TestCase
 
         $this->assertDatabaseCount('analytics_sessions', 1);
         $this->assertDatabaseCount('analytics_events', 1);
+    }
+
+    public function test_maximum_batch_uses_one_event_insert_and_ignores_duplicates_in_the_batch(): void
+    {
+        $this->freezeTime();
+        $payload = $this->payload();
+        $payload['events'] = array_map(fn () => $this->event(AnalyticsEventType::PageView), range(1, 24));
+        $payload['events'][] = $payload['events'][0];
+
+        $this->withinQueryBudget(3, fn () => $this->postJson('/api/v1/analytics/events', $payload))->assertAccepted();
+        $this->assertDatabaseCount(AnalyticsEvent::class, 24);
+    }
+
+    public function test_grouped_reports_preserve_distinct_visitors_date_boundaries_and_bot_counts(): void
+    {
+        $this->freezeTime();
+        $today = now((string) config('analytics.timezone'));
+        $date = $today->toDateString();
+        $visitor = $this->analyticsSession();
+        $returning = $this->analyticsSession();
+        $returning->update(['visitor_hash' => $visitor->visitor_hash, 'traffic_channel' => 'ai', 'traffic_source' => 'chatgpt']);
+        $bot = $this->analyticsSession();
+        $bot->update(['is_bot' => true]);
+        foreach ([$visitor, $returning, $bot] as $session) {
+            $this->storedEvent($session, AnalyticsEventType::PageView, $date, '/');
+            $this->storedEvent($session, AnalyticsEventType::ProductView, $date, '/products/rice');
+            $this->storedEvent($session, AnalyticsEventType::RageClick, $date, '/');
+        }
+        foreach ([1, 6, 7] as $daysAgo) {
+            $this->storedEvent($visitor, AnalyticsEventType::PageView, $today->copy()->subDays($daysAgo)->toDateString(), '/');
+        }
+        $this->storedEvent($visitor, AnalyticsEventType::Search, $date, '/products', searchQuery: 'هاشمی', resultCount: 0);
+        $this->storedEvent($visitor, AnalyticsEventType::Search, $date, '/products', searchQuery: 'طارم', resultCount: 2);
+
+        $summary = $this->withinQueryBudget(8, fn () => app(AggregateAnalyticsDay::class)->handle($date));
+        $report = $this->withinQueryBudget(15, fn () => app(AnalyticsReportService::class)->dashboard(7));
+        $this->assertCount(2, $report['friction']['latest']);
+        $this->assertSame(AnalyticsEventType::RageClick->value, $report['friction']['latest'][0]['type']);
+        $this->assertSame($report, unserialize(serialize($report), ['allowed_classes' => false]));
+
+        $this->assertSame(3, $summary->page_views);
+        $this->assertSame(2, $summary->human_views);
+        $this->assertSame(1, $summary->bot_views);
+        $this->assertSame(1, $summary->unique_visitors);
+        $this->assertSame(3, $summary->rage_clicks);
+        $this->assertSame(2, $summary->searches);
+        $this->assertSame(1, $summary->zero_result_searches);
+        $this->assertSame(2, $report['cards']['today_views']);
+        $this->assertSame(1, $report['cards']['today_unique']);
+        $this->assertSame(100.0, $report['cards']['today_change']);
+        $this->assertSame(4, $report['cards']['period_views']);
+        $this->assertSame(1, $report['cards']['period_unique']);
+        $this->assertSame(300.0, $report['cards']['period_change']);
+        $this->assertSame(1, $report['cards']['bot_views']);
+        $this->assertSame(2, $report['cards']['friction']);
+        $this->assertSame(50.0, $report['cards']['ai_share']);
+        $this->assertSame(50.0, $report['searches']['zero_rate']);
+        $this->assertSame([1, 1, 0, 0, 0], array_column($report['funnel'], 'visitors'));
+        $this->assertSame(5, app(AnalyticsReportService::class)->dashboard(30)['cards']['period_views']);
     }
 
     public function test_sensitive_search_queries_are_not_stored(): void

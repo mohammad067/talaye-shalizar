@@ -13,6 +13,7 @@ use App\Models\User;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Support\Facades\Cache;
 
 class StoreOverview extends StatsOverviewWidget
 {
@@ -20,16 +21,31 @@ class StoreOverview extends StatsOverviewWidget
 
     protected ?string $pollingInterval = '30s';
 
-    protected function getStats(): array
+    private function totals(bool $isAdmin): array
     {
-        $todayOrders = Order::query()->whereDate('placed_at', today())->count();
+        $startOfDay = today();
+        $todayOrders = Order::query()
+            ->where('placed_at', '>=', $startOfDay)
+            ->where('placed_at', '<', $startOfDay->copy()->addDay())
+            ->count();
         $sevenDaySalesRials = (int) Payment::query()
             ->where('status', PaymentStatus::Paid)
             ->where('paid_at', '>=', now()->subDays(7))
             ->sum('amount_rials');
-        $isAdmin = auth()->user()?->role === UserRole::Admin;
         $totalUsers = $isAdmin ? User::query()->count() : 0;
         $newUsers = $isAdmin ? User::query()->where('created_at', '>=', now()->subDays(7))->count() : 0;
+
+        return [$todayOrders, $sevenDaySalesRials, $totalUsers, $newUsers];
+    }
+
+    protected function getStats(): array
+    {
+        $isAdmin = auth()->user()?->role === UserRole::Admin;
+        $key = 'reports:overview:v1:'.today()->toDateString().':'.($isAdmin ? 'admin' : 'staff');
+        $ttl = config('cache.report_ttl');
+        [$todayOrders, $sevenDaySalesRials, $totalUsers, $newUsers] = $ttl > 0
+            ? Cache::store(config('cache.storefront'))->remember($key, $ttl, fn () => $this->totals($isAdmin))
+            : $this->totals($isAdmin);
 
         return [
             Stat::make('سفارش‌های امروز', number_format($todayOrders))
